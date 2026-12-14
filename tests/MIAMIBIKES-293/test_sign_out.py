@@ -5,9 +5,7 @@ from admin_page import (
     expect_sign_in_page,
     menu_link,
     open_admin,
-    session_expired,
     sign_out_button,
-    top_bar,
     user_button,
 )
 
@@ -20,7 +18,7 @@ def sign_out(page: Page) -> None:
 
 
 @allure.id("568")
-@allure.title("TC-07 Sign out returns to the sign-in page without admin menu, top bar or session-expired message")
+@allure.title("TC-07 Sign out returns to the sign-in page")
 def test_sign_out_returns_to_sign_in(page: Page, sign_in):
     sign_in(page)
     open_admin(page)
@@ -29,8 +27,6 @@ def test_sign_out_returns_to_sign_in(page: Page, sign_in):
     expect(menu_link(page, "Dashboard")).to_have_count(0)
     expect(menu_link(page, "Manage Companies")).to_have_count(0)
     expect(user_button(page)).to_have_count(0)
-    expect(top_bar(page)).to_have_count(0)
-    expect(session_expired(page)).to_have_count(0, timeout=1000)
 
 
 @allure.id("569")

@@ -30,5 +30,7 @@ def test_no_error_after_sign_in(page: Page, sign_in):
         expect(menu_link(page, name)).to_be_visible()
     # Checked as the admin area appears, while the sign-in's Welcome back! message is still
     # on screen: a message that is there now is one the user sees after signing in.
-    expect(page.get_by_text("Login failed")).to_have_count(0, timeout=1000)
-    expect(session_expired(page)).to_have_count(0, timeout=1000)
+    with allure.step('No "Login failed" message'):
+        expect(page.get_by_text("Login failed")).to_have_count(0, timeout=1000)
+    with allure.step('No "Your session has expired" message'):
+        expect(session_expired(page)).to_have_count(0, timeout=1000)
