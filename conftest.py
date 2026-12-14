@@ -8,12 +8,29 @@ evidence of every test on its Allure TestOps result:
 - the video, the trace and the screenshots that pytest-playwright records;
 - every Playwright action (goto, click, fill, ...) as a step, with a screenshot after it;
 - one TestOps folder per ticket, named after the folder `tests/<TICKET>/`.
+
+It also signs in for the tests. A ticket that needs a signed-in user has
+`tests/<TICKET>/sign_in.py` with `def sign_in(page, email, password)`: the steps of the app's
+sign-in form, nothing else. Tests never read the login themselves:
+
+- `signed_in_page`: a page that is already signed in. The sign-in ran once per ticket in a
+  browser context that is not recorded, so the login is in no trace, video, step or screenshot.
+- `sign_in`: for tests of the sign-in itself, `sign_in(page)` runs those steps on the test's
+  own page with the login from the environment. They are recorded like any other steps; step
+  names never hold the values, but the trace's copy of the page holds what is in each field,
+  however it got there. Only such tests carry the login, so use a test account for them.
+
+On every run, local or CI, a control that is not there fails after 10 seconds and a page that does
+not open after 30, not after the whole test limit.
 """
 
+import importlib.util
 import os
 import re
 import threading
 from collections.abc import Callable
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import wraps
 from pathlib import Path
 from typing import Any
@@ -23,6 +40,8 @@ import allure
 import pytest
 from dotenv import find_dotenv
 from dotenv import load_dotenv
+from playwright.sync_api import Browser
+from playwright.sync_api import BrowserContext
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Locator
 from playwright.sync_api import Page
@@ -84,17 +103,52 @@ TARGET_FIRST = frozenset(
     | {"select_option", "hover", "tap", "focus", "dispatch_event", "set_input_files"}
 )
 MAX_NAME = 120
+# How long a control may be waited for. Without a limit, one that is not there is waited for until
+# the whole test times out. Something slow, such as a report, gets a longer timeout on its own
+# assertion.
+ACTION_TIMEOUT_MS = 10_000
+NAVIGATION_TIMEOUT_MS = 30_000
 _ROLE = re.compile(r'internal:role=(\w+)\[name="(.*?)"[is]?\]')
 _LABEL = re.compile(r'internal:label="(.*?)"[is]?')
 
 _known_files = pytest.StashKey[frozenset[Path]]()
+_signed_in = pytest.StashKey[dict[str, Any]]()
 _inside_action = threading.local()
+SignIn = Callable[[Page, str, str], None]
 
 
 @pytest.fixture(scope="session")
 def base_url() -> str | None:
     """The app under test, from `BASE_URL` in `.env` or the environment."""
     return os.environ.get("BASE_URL")
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--ticket",
+        default=None,
+        help="Ticket whose tests/<TICKET>/sign_in.py signs in a test outside its folder.",
+    )
+
+
+@pytest.fixture
+def sign_in(request: pytest.FixtureRequest) -> Callable[[Page], None]:
+    """`sign_in(page)`: the ticket's sign-in steps on this page, with the login from `.env`."""
+    steps = _ticket_sign_in(request)
+    email, password = _login()
+    return lambda page: steps(page, email, password)
+
+
+@pytest.fixture
+def signed_in_page(
+    request: pytest.FixtureRequest,
+    browser: Browser,
+    browser_context_args: dict[str, Any],
+    new_context: Callable[..., BrowserContext],
+) -> Page:
+    """A page already signed in; the sign-in itself is in none of the test's evidence."""
+    state = _signed_in_state(request, browser, browser_context_args)
+    return new_context(storage_state=state).new_page()
 
 
 @pytest.fixture(autouse=True)
@@ -108,7 +162,8 @@ def _one_suite_per_ticket(request: pytest.FixtureRequest) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """In an evidence run, turn every Playwright action into a step."""
+    """Give every browser context its timeouts; in an evidence run, make every action a step."""
+    _limit_waiting()
     if _evidence_on(config):
         screenshots = config.getoption("--screenshot") == "on"
         _wrap_actions(Page, PAGE_ACTIONS, screenshots=screenshots)
@@ -128,6 +183,75 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo) -> objec
     if call.when == "teardown" and _evidence_on(item.config):
         _attach_evidence(item)
     return outcome
+
+
+def _ticket_sign_in(request: pytest.FixtureRequest) -> SignIn:
+    """`sign_in` from the ticket's `sign_in.py`: the test's folder, or `--ticket` for the probe."""
+    ticket = _ticket_of(request.node) or request.config.getoption("--ticket")
+    if not ticket:
+        pytest.fail("A test outside tests/<TICKET>/ that signs in needs --ticket <TICKET>.")
+    path = request.config.rootpath / "tests" / ticket / "sign_in.py"
+    if not path.is_file():
+        pytest.fail(f"Write tests/{ticket}/sign_in.py with def sign_in(page, email, password).")
+    spec = importlib.util.spec_from_file_location(f"ai_sdet_sign_in_{ticket}", path)
+    module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+    spec.loader.exec_module(module)  # type: ignore[union-attr]
+    steps = getattr(module, "sign_in", None)
+    if not callable(steps):
+        pytest.fail(f"tests/{ticket}/sign_in.py needs def sign_in(page, email, password).")
+    return steps
+
+
+def _login() -> tuple[str, str]:
+    email, password = os.environ.get("TEST_USER_EMAIL"), os.environ.get("TEST_USER_PASSWORD")
+    if not (email and password):
+        pytest.fail("Set TEST_USER_EMAIL and TEST_USER_PASSWORD in .env (in CI: the secrets).")
+    return email, password
+
+
+def _signed_in_state(
+    request: pytest.FixtureRequest, browser: Browser, context_args: dict[str, Any]
+) -> Any:
+    """Sign in once per ticket and keep the cookies and storage for every later test."""
+    steps = _ticket_sign_in(request)
+    states = request.config.stash.setdefault(_signed_in, {})
+    key = steps.__module__
+    if key not in states:
+        email, password = _login()
+        # Not the new_context fixture: a context made here has no trace and no video.
+        args = {k: v for k, v in context_args.items() if not k.startswith("record_video")}
+        context = browser.new_context(**args)
+        try:
+            with _not_recorded():
+                steps(context.new_page(), email, password)
+            states[key] = context.storage_state()
+        finally:
+            context.close()
+    return states[key]
+
+
+@contextmanager
+def _not_recorded() -> Iterator[None]:
+    """No Allure steps or screenshots for the actions inside: they are the sign-in."""
+    _inside_action.active = True
+    try:
+        yield
+    finally:
+        _inside_action.active = False
+
+
+def _limit_waiting() -> None:
+    """Every context made by new_context, also the page fixture's, gets the two timeouts."""
+    new_context = Browser.new_context
+
+    @wraps(new_context)
+    def with_timeouts(self: Browser, *args: Any, **kwargs: Any) -> Any:
+        context = new_context(self, *args, **kwargs)
+        context.set_default_timeout(ACTION_TIMEOUT_MS)
+        context.set_default_navigation_timeout(NAVIGATION_TIMEOUT_MS)
+        return context
+
+    Browser.new_context = with_timeouts
 
 
 def _evidence_on(config: pytest.Config) -> bool:
@@ -169,10 +293,14 @@ def _attach_evidence(item: pytest.Item) -> None:
 
 
 def _wrap_actions(owner: type, names: tuple[str, ...], *, screenshots: bool) -> None:
+    # A Playwright upgrade that renames an action would otherwise drop its steps and
+    # screenshots from every report without a word: stop the run instead.
+    missing = [name for name in names if not callable(getattr(owner, name, None))]
+    if missing:
+        msg = f"AI SDET evidence: Playwright {owner.__name__} has no {', '.join(missing)}."
+        raise pytest.UsageError(msg)
     for name in names:
-        method = getattr(owner, name, None)
-        if method is not None:
-            setattr(owner, name, _as_step(method, name, screenshots=screenshots))
+        setattr(owner, name, _as_step(getattr(owner, name), name, screenshots=screenshots))
 
 
 def _as_step(method: Callable[..., Any], name: str, *, screenshots: bool) -> Callable[..., Any]:
