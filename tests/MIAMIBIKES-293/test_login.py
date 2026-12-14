@@ -12,14 +12,14 @@ from playwright.sync_api import Page
 from playwright.sync_api import expect
 
 
-@allure.id("463")
+@allure.id("472")
 @allure.title("TC-01 Sign-in page shows Username, Password and Sign In")
 def test_sign_in_page_shows_form(page: Page) -> None:
     page.goto("/admin")
     expect_sign_in_form(page)
 
 
-@allure.id("464")
+@allure.id("473")
 @allure.title("TC-02 Site Owner signs in and lands in /admin with sidebar navigation")
 def test_site_owner_lands_in_admin(page: Page, sign_in: Callable[[Page], None]) -> None:
     page.goto("/admin")
@@ -30,7 +30,7 @@ def test_site_owner_lands_in_admin(page: Page, sign_in: Callable[[Page], None]) 
         expect(sidebar(page).get_by_role("link", name=name)).to_have_count(1)
 
 
-@allure.id("465")
+@allure.id("474")
 @allure.title("TC-03 Signed-in account is the Site Owner (Super Admin)")
 def test_account_role_is_site_owner(signed_in_page: Page) -> None:
     signed_in_page.goto("/admin")
@@ -39,7 +39,7 @@ def test_account_role_is_site_owner(signed_in_page: Page) -> None:
     expect(signed_in_page.get_by_text("This entrance is for platform administrators")).to_have_count(0)
 
 
-@allure.id("466")
+@allure.id("475")
 @allure.title("TC-04 No error is shown after sign-in and no section is stuck loading")
 def test_no_error_or_loading_after_sign_in(signed_in_page: Page) -> None:
     signed_in_page.goto("/admin")
@@ -48,7 +48,7 @@ def test_no_error_or_loading_after_sign_in(signed_in_page: Page) -> None:
     expect(signed_in_page.get_by_role("status")).to_have_count(0)
 
 
-@allure.id("470")
+@allure.id("479")
 @allure.title("TC-08 Reload keeps the user signed in; a fresh browser must sign in")
 def test_reload_keeps_session_fresh_context_does_not(
     signed_in_page: Page, new_context: Callable[..., BrowserContext]
