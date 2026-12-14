@@ -118,9 +118,12 @@ SignIn = Callable[[Page, str, str], None]
 
 
 @pytest.fixture(scope="session")
-def base_url() -> str | None:
+def base_url() -> str:
     """The app under test, from `BASE_URL` in `.env` or the environment."""
-    return os.environ.get("BASE_URL")
+    url = os.environ.get("BASE_URL", "").strip()
+    if not url:
+        pytest.fail("Set BASE_URL in .env to the app's address (in CI: the BASE_URL variable).")
+    return url
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
