@@ -1,13 +1,22 @@
 name: tests
-run-name: "${{ inputs.ticket || 'all tests' }} · launch ${{ inputs.launch_id || 'new' }}"
+run-name: "${{ inputs.ticket || (inputs.tickets && format('old tests: {0}', inputs.tickets)) || 'all tests' }} · launch ${{ inputs.launch_id || 'new' }}"
 
 # Started by the AI SDET backend (workflow_dispatch) after it commits a ticket's tests
-# and opens a TestOps launch; also runnable by hand from the Actions tab.
+# and opens a TestOps launch, and again for the old tests of the features the ticket changed
+# (tickets + case_ids); also runnable by hand from the Actions tab.
 on:
   workflow_dispatch:
     inputs:
       ticket:
-        description: Ticket key; runs only tests/<ticket>. Empty runs everything.
+        description: Ticket key; runs only tests/<ticket>. With tickets empty too, runs everything.
+        required: false
+        default: ""
+      tickets:
+        description: Several ticket keys, separated by spaces; needs case_ids.
+        required: false
+        default: ""
+      case_ids:
+        description: Allure ids of the tests to run in those tickets, separated by commas.
         required: false
         default: ""
       launch_id:
@@ -29,6 +38,8 @@ jobs:
       ALLURE_LAUNCH_NAME: "CI run ${{ github.run_number }}"
       # Inputs go through the environment, never inline in a shell script.
       TICKET: ${{ inputs.ticket }}
+      TICKETS: ${{ inputs.tickets }}
+      CASE_IDS: ${{ inputs.case_ids }}
       LAUNCH_ID: ${{ inputs.launch_id }}
     steps:
       - uses: actions/checkout@v4
@@ -44,12 +55,7 @@ jobs:
           set -o pipefail
           launch_args=()
           if [ -n "$LAUNCH_ID" ]; then launch_args=(--launch-id "$LAUNCH_ID"); fi
-          test_dir="tests"
-          if [ -n "$TICKET" ]; then test_dir="tests/$TICKET"; fi
-          # Evidence is set here, not in the tests, so a test cannot turn it off by editing its own file.
-          allurectl watch "${launch_args[@]}" -- python -m pytest "$test_dir" \
-            --alluredir "$ALLURE_RESULTS" \
-            --video on --tracing on --screenshot on 2>&1 | tee allurectl.log
+          allurectl watch "${launch_args[@]}" -- ./run_tests.sh 2>&1 | tee allurectl.log
       - name: Close the launch
         if: always() && env.LAUNCH_ID != ''
         run: allurectl launch close "$LAUNCH_ID"

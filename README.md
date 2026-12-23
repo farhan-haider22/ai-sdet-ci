@@ -11,6 +11,10 @@ In Claude Code, in this repo (needs the `ai-sdet`, `playwright` and tracker MCPs
 /test MIAMIBIKES-293 https://app.crm.bike
 ```
 
+## Run old tests again
+
+When a ticket changes a feature, the backend starts the workflow a second time, with `tickets` (such as `SHOP-3 SHOP-7`) and `case_ids` (the Allure ids of the tests to run). `run_tests.sh` runs each ticket folder in its own pytest, because two tickets may have files with the same name.
+
 ## Local
 
 ```bash
@@ -25,7 +29,7 @@ python -m pytest tests/<KEY>             # runs locally; nothing is uploaded, no
 
 `conftest.py`, `pytest.ini` and `requirements.txt` are copies of the starter files AI SDET gives clients (`qa_product/testcode/starter/` in the backend). Do not change them here without changing them there: a test that passes on a client's machine must behave the same in CI.
 
-In CI the evidence is switched on by the workflow's command line (`--video on --tracing on --screenshot on`), and `conftest.py` puts it on each test's TestOps result. A ticket folder may not hold its own `conftest.py`.
+In CI the evidence is switched on by `run_tests.sh` (`--video on --tracing on --screenshot on`), and `conftest.py` puts it on each test's TestOps result. A ticket folder may not hold its own `conftest.py`.
 
 ## GitHub settings (repo owner only)
 
