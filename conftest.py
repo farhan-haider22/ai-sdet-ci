@@ -10,7 +10,7 @@ evidence of every test on its Allure TestOps result:
 - one TestOps folder per ticket, named after the folder `tests/<TICKET>/`.
 
 It also signs in for the tests. A ticket that needs a signed-in user has
-`tests/<TICKET>/sign_in.py` with `def sign_in(page, email, password)`: the steps of the app's
+`tests/<TICKET>/sign_in.py` with `def sign_in(page, identifier, password)`: the steps of the app's
 sign-in form, nothing else. Tests never read the login themselves:
 
 - `signed_in_page`: a page that is already signed in. The sign-in ran once per ticket in a
@@ -138,8 +138,8 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 def sign_in(request: pytest.FixtureRequest) -> Callable[[Page], None]:
     """`sign_in(page)`: the ticket's sign-in steps on this page, with the login from `.env`."""
     steps = _ticket_sign_in(request)
-    email, password = _login()
-    return lambda page: steps(page, email, password)
+    identifier, password = _login()
+    return lambda page: steps(page, identifier, password)
 
 
 @pytest.fixture
@@ -195,21 +195,26 @@ def _ticket_sign_in(request: pytest.FixtureRequest) -> SignIn:
         pytest.fail("A test outside tests/<TICKET>/ that signs in needs --ticket <TICKET>.")
     path = request.config.rootpath / "tests" / ticket / "sign_in.py"
     if not path.is_file():
-        pytest.fail(f"Write tests/{ticket}/sign_in.py with def sign_in(page, email, password).")
+        pytest.fail(
+            f"Write tests/{ticket}/sign_in.py with def sign_in(page, identifier, password)."
+        )
     spec = importlib.util.spec_from_file_location(f"ai_sdet_sign_in_{ticket}", path)
     module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
     spec.loader.exec_module(module)  # type: ignore[union-attr]
     steps = getattr(module, "sign_in", None)
     if not callable(steps):
-        pytest.fail(f"tests/{ticket}/sign_in.py needs def sign_in(page, email, password).")
+        pytest.fail(f"tests/{ticket}/sign_in.py needs def sign_in(page, identifier, password).")
     return steps
 
 
 def _login() -> tuple[str, str]:
-    email, password = os.environ.get("TEST_USER_EMAIL"), os.environ.get("TEST_USER_PASSWORD")
-    if not (email and password):
-        pytest.fail("Set TEST_USER_EMAIL and TEST_USER_PASSWORD in .env (in CI: the secrets).")
-    return email, password
+    identifier, password = (
+        os.environ.get("TEST_USER_IDENTIFIER"),
+        os.environ.get("TEST_USER_PASSWORD"),
+    )
+    if not (identifier and password):
+        pytest.fail("Set TEST_USER_IDENTIFIER and TEST_USER_PASSWORD in .env (in CI: the secrets).")
+    return identifier, password
 
 
 def _signed_in_state(
@@ -220,13 +225,13 @@ def _signed_in_state(
     states = request.config.stash.setdefault(_signed_in, {})
     key = steps.__module__
     if key not in states:
-        email, password = _login()
+        identifier, password = _login()
         # Not the new_context fixture: a context made here has no trace and no video.
         args = {k: v for k, v in context_args.items() if not k.startswith("record_video")}
         context = browser.new_context(**args)
         try:
             with _not_recorded():
-                steps(context.new_page(), email, password)
+                steps(context.new_page(), identifier, password)
             states[key] = context.storage_state()
         finally:
             context.close()
@@ -266,7 +271,7 @@ def _evidence_on(config: pytest.Config) -> bool:
 
 
 def _ticket_of(item: pytest.Item) -> str | None:
-    """`MIAMIBIKES-293` for a test in `tests/MIAMIBIKES-293/`."""
+    """`PROJ-123` for a test in `tests/PROJ-123/`."""
     try:
         parts = item.path.relative_to(item.config.rootpath).parts
     except ValueError:

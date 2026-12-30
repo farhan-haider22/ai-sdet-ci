@@ -8,12 +8,12 @@ This is AI SDET's CI repo. The backend commits each ticket's tests here and star
 In Claude Code, in this repo (needs the `ai-sdet`, `playwright` and tracker MCPs):
 
 ```text
-/test MIAMIBIKES-293 https://app.crm.bike
+/test PROJ-123 https://app.example.com
 ```
 
 ## Run old tests again
 
-When a ticket changes a feature, the backend starts the workflow a second time, with `tickets` (such as `SHOP-3 SHOP-7`) and `case_ids` (the Allure ids of the tests to run). `run_tests.sh` runs each ticket folder in its own pytest, because two tickets may have files with the same name.
+When a ticket changes a feature, the backend starts the workflow a second time, with `tickets` (such as `PROJ-3 PROJ-7`) and `case_ids` (the Allure ids of the tests to run). `run_tests.sh` runs each ticket folder in its own pytest, because two tickets may have files with the same name.
 
 ## Local
 
@@ -41,7 +41,7 @@ CI uploads results to Allure TestOps with these. They never go in `.env` or to c
 | `ALLURE_ENDPOINT` | variable | TestOps URL |
 | `ALLURE_PROJECT_ID` | variable | TestOps project id |
 | `ALLURE_TOKEN` | secret | TestOps API token (an upload-only user) |
-| `TEST_USER_EMAIL` | secret | App test login |
+| `TEST_USER_IDENTIFIER` (or its old name `TEST_USER_EMAIL`) | secret | App test login |
 | `TEST_USER_PASSWORD` | secret | App test password |
 
 A trace records the sign-in request, so use a test account that has no real data or rights.
